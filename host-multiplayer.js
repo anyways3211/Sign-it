@@ -83,6 +83,11 @@ async function createGameRoom() {
     }
 
     currentRoomCode = code;
+    window.dispatchEvent(
+  new CustomEvent("signit:roomready", {
+    detail: { roomCode: currentRoomCode }
+  })
+);
 
     currentRoomReference = ref(
       database,
