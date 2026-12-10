@@ -1,0 +1,366 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#08090d">
+  <title>Sign It! — Think Fast. Sign Faster.</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="multiplayer.css">
+</head>
+
+<body>
+
+  <header class="topbar">
+    <a class="brand" href="#">
+      <span class="brand-icon">S!</span>
+      <span>SIGN IT!</span>
+    </a>
+
+    <div class="topbar-right">
+      <span class="live-dot"></span>
+      <span>HOST SCREEN</span>
+    </div>
+  </header>
+
+  <!-- Animated decoration stays in the two outer gutters only. -->
+  <div class="lava-gutter lava-gutter-left" aria-hidden="true">
+    <span></span><span></span><span></span>
+  </div>
+
+  <div class="lava-gutter lava-gutter-right" aria-hidden="true">
+    <span></span><span></span><span></span>
+  </div>
+
+  <main>
+
+    <!-- SCREEN 1: WHEEL AND HOST LOBBY -->
+    <section class="screen wheel-screen active" id="wheelScreen">
+
+      <section class="intro">
+        <div class="intro-label">THE NZSL PARTY GAME</div>
+        <h1>THINK FAST.<br><span>SIGN FASTER.</span></h1>
+        <p>One handshape. One minute. How many signs can you think of?</p>
+      </section>
+
+      <section class="game-layout">
+
+        <!-- WHEEL -->
+        <div class="wheel-panel">
+
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">ROUND CHALLENGE</span>
+              <h2>Spin the wheel!</h2>
+            </div>
+
+            <span class="round-pill" id="roundNumber">ROUND 1</span>
+          </div>
+
+          <div class="wheel-stage">
+            <div class="wheel-pointer"></div>
+
+            <div class="wheel" id="wheel">
+              <div class="wheel-images" id="wheelImages"></div>
+
+              <div class="wheel-centre">
+                <span>SPIN</span>
+                <strong>IT!</strong>
+              </div>
+            </div>
+          </div>
+
+          <button class="primary-button" id="spinButton">
+            <span>SPIN THE WHEEL</span>
+            <span class="button-arrow">↗</span>
+          </button>
+
+        </div>
+
+
+        <!-- HOST SIDE PANEL -->
+        <aside class="side-panel">
+
+          <!-- TIMER SETTINGS -->
+          <div class="side-card timer-card">
+            <span class="eyebrow">ROUND TIMER</span>
+            <h2>Beat the clock.</h2>
+
+            <div class="timer-display" id="timerDisplay">1:00</div>
+
+            <label for="timeLimit">Choose your time limit</label>
+
+            <select id="timeLimit">
+              <option value="30">30 seconds</option>
+              <option value="45">45 seconds</option>
+              <option value="60" selected>1 minute</option>
+              <option value="90">1 minute 30 seconds</option>
+              <option value="120">2 minutes</option>
+              <option value="180">3 minutes</option>
+            </select>
+          </div>
+
+
+          <!-- MULTIPLAYER HOST LOBBY -->
+          <div class="side-card lobby-card" id="hostLobbyCard">
+
+            <div class="lobby-heading">
+              <span class="eyebrow">PLAYER LOBBY</span>
+              <span class="coming-soon" id="lobbyStatus">NOT CREATED</span>
+            </div>
+
+            <h2>Get everyone in.</h2>
+
+            <!-- Before a room is created -->
+            <div id="createRoomArea">
+
+              <div class="join-placeholder">
+                <div class="join-icon" aria-hidden="true">+</div>
+                <strong>Ready to play together?</strong>
+                <p>Create a game room. Players can join using a QR code or six-character room code.</p>
+              </div>
+
+              <button
+                class="primary-button"
+                id="createRoomButton"
+                type="button"
+              >
+                <span>CREATE GAME ROOM</span>
+                <span class="button-arrow">↗</span>
+              </button>
+
+              <p class="host-message" id="hostMessage" role="status" aria-live="polite"></p>
+
+            </div>
+
+
+            <!-- After a room is created -->
+            <div id="roomCreatedArea" hidden>
+
+              <div class="room-code-heading">
+                <span>ROOM CODE</span>
+                <strong id="hostRoomCode">------</strong>
+              </div>
+
+              <div class="room-qr-wrap">
+                <div id="roomQr" aria-label="QR code for joining the game"></div>
+                <p>SCAN TO JOIN</p>
+              </div>
+
+              <div class="room-link-area">
+                <span id="roomJoinUrl">Waiting for room...</span>
+
+                <button
+                  type="button"
+                  class="copy-room-button"
+                  id="copyRoomLinkButton"
+                >
+                  COPY LINK
+                </button>
+              </div>
+
+              <div class="player-list-heading">
+                <span>PLAYERS JOINED</span>
+                <strong id="playerCount">0</strong>
+              </div>
+
+              <ul class="host-player-list" id="hostPlayerList">
+                <li class="empty-player-message">
+                  Waiting for players to join...
+                </li>
+              </ul>
+
+              <p class="host-message" id="hostRoomMessage" role="status" aria-live="polite"></p>
+
+            </div>
+
+          </div>
+
+        </aside>
+
+      </section>
+
+      <section class="bottom-note">
+        <span class="bottom-star">✳</span>
+        <p>Think of as many signs as you can using the selected handshape.</p>
+        <span class="bottom-star">✳</span>
+      </section>
+
+    </section>
+
+
+    <!-- SCREEN 2: HANDSHAPE REVEAL -->
+    <section class="screen reveal-screen" id="revealScreen">
+
+      <div class="reveal-background-shape shape-one"></div>
+      <div class="reveal-background-shape shape-two"></div>
+      <div class="reveal-background-shape shape-three"></div>
+
+      <div class="reveal-content">
+
+        <div class="reveal-label">YOUR CHALLENGE IS...</div>
+
+        <div class="reveal-image-wrap" id="revealImageWrap">
+          <img id="revealImage" src="" alt="Your selected handshape">
+        </div>
+
+        <div class="reveal-subtitle">GET READY TO THINK FAST.</div>
+
+        <button class="primary-button reveal-start-button" id="startButton">
+          <span>START ROUND</span>
+          <span class="button-arrow">↗</span>
+        </button>
+
+        <button class="text-button back-button" id="backToWheelButton">
+          Back to the wheel
+        </button>
+
+      </div>
+
+    </section>
+
+
+    <!-- SCREEN 3: ACTIVE ROUND -->
+    <section class="screen round-screen" id="roundScreen">
+
+      <div class="round-topline">
+        <span class="round-live-label">
+          <span class="live-dot"></span>
+          ROUND IN PROGRESS
+        </span>
+
+        <span class="round-pill" id="activeRoundNumber">ROUND 1</span>
+      </div>
+
+      <div class="round-content">
+
+        <div class="round-instruction">
+          THINK OF AS MANY SIGNS AS YOU CAN!
+        </div>
+
+        <div class="round-handshape-wrap">
+          <img id="roundImage" src="" alt="Current round handshape">
+        </div>
+
+        <div class="countdown-area">
+
+          <div class="hourglass" id="hourglass">
+            <div class="hourglass-frame">
+
+              <div class="hourglass-top">
+                <div class="sand top-sand"></div>
+              </div>
+
+              <div class="hourglass-middle"></div>
+
+              <div class="hourglass-bottom">
+                <div class="sand bottom-sand"></div>
+              </div>
+
+            </div>
+          </div>
+
+          <div class="countdown-copy">
+            <span class="eyebrow">TIME REMAINING</span>
+            <div class="round-timer-display" id="roundTimerDisplay">1:00</div>
+          </div>
+
+        </div>
+
+        <div class="round-bottom">
+          <p>Keep thinking. Keep signing.</p>
+
+          <button class="cancel-button" id="cancelButton">
+            CANCEL ROUND
+          </button>
+        </div>
+
+      </div>
+
+    </section>
+
+
+    <!-- SCREEN 4: ROUND FINISHED -->
+    <section class="screen finished-screen" id="finishedScreen">
+
+      <div class="finished-content">
+
+        <div class="finished-star">✳</div>
+
+        <div class="reveal-label">TIME'S UP!</div>
+
+        <h2>THAT'S A WRAP.</h2>
+
+        <div class="finished-image-wrap">
+          <img id="finishedImage" src="" alt="Completed round handshape">
+        </div>
+
+        <p>Great thinking! Ready for another challenge?</p>
+
+        <button class="primary-button" id="nextRoundButton">
+          <span>BACK TO THE WHEEL</span>
+          <span class="button-arrow">↗</span>
+        </button>
+
+      </div>
+
+    </section>
+
+  </main>
+
+
+  <!-- CANCEL CONFIRMATION -->
+  <div class="modal-backdrop" id="cancelModal" aria-hidden="true">
+
+    <div
+      class="confirmation-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cancelTitle"
+    >
+
+      <div class="modal-icon">!</div>
+
+      <h2 id="cancelTitle">Hold on!</h2>
+
+      <p>Are you sure you want to cancel this round?</p>
+      <p class="modal-small">Your current round will be abandoned.</p>
+
+      <div class="modal-buttons">
+
+        <button class="modal-cancel" id="keepPlayingButton">
+          KEEP PLAYING
+        </button>
+
+        <button class="modal-confirm" id="confirmCancelButton">
+          YES, CANCEL
+        </button>
+
+      </div>
+
+    </div>
+
+  </div>
+
+
+  <!-- NOTIFICATION TOAST -->
+  <div class="toast" id="toast" role="status"></div>
+
+
+    <!-- QR CODE GENERATOR -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <!-- FIREBASE AND GAME SCRIPTS -->
+  <script type="module" src="firebase.js"></script>
+  <script src="script.js"></script>
+  <script type="module" src="host-multiplayer.js"></script>
+
+</body>
+</html>
