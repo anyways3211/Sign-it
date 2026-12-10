@@ -107,6 +107,12 @@ async function createGameRoom() {
       rounds: {}
     });
 
+    window.dispatchEvent(
+  new CustomEvent("signit:roomready", {
+    detail: { roomCode: currentRoomCode }
+  })
+);
+
     onDisconnect(
       ref(database, `rooms/${currentRoomCode}/hostConnected`)
     ).set(false);
