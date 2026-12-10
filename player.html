@@ -10,6 +10,7 @@
 </head>
 <body>
   <main class="player-app">
+
     <header class="player-header">
       <div class="logo-mark">SIGN<span>IT!</span></div>
       <div class="connection-status" id="connectionStatus">
@@ -18,6 +19,7 @@
       </div>
     </header>
 
+    <!-- JOIN -->
     <section class="panel join-panel" id="joinPanel">
       <p class="eyebrow">THE SIGN LANGUAGE PARTY GAME</p>
       <h1>JOIN THE<br><span>GAME.</span></h1>
@@ -50,36 +52,51 @@
       <p class="message" id="joinMessage" aria-live="polite"></p>
     </section>
 
+
+    <!-- WAITING -->
     <section class="panel waiting-panel hidden" id="waitingPanel">
       <p class="eyebrow">YOU'RE IN</p>
       <h1>HEY,<br><span id="waitingName">PLAYER</span>!</h1>
+
       <div class="room-code-display">
         ROOM <strong id="waitingRoomCode">------</strong>
       </div>
+
       <div class="waiting-animation">
         <span></span><span></span><span></span>
       </div>
+
       <h2>WAITING FOR THE HOST</h2>
-      <p class="intro">Keep this page open. Your next challenge will appear here.</p>
+      <p class="intro">
+        Keep this page open. Your next challenge will appear here.
+      </p>
+
       <p class="message" id="waitingMessage" aria-live="polite"></p>
     </section>
 
+
+    <!-- ACTIVE ROUND -->
     <section class="panel round-panel hidden" id="roundPanel">
       <div class="round-topline">
         <span id="playerRoundNumber">ROUND 1</span>
-        <span class="live-label"><span class="status-dot"></span> LIVE</span>
+        <span class="live-label">
+          <span class="status-dot"></span> LIVE
+        </span>
       </div>
 
       <p class="eyebrow">YOUR HANDSHAPE</p>
+
       <div class="handshape-card">
         <img id="playerHandshape" src="" alt="The handshape for this round">
       </div>
 
       <div class="player-timer" id="playerTimer">1:00</div>
+
       <p class="round-instruction">TYPE AS MANY SIGNS AS YOU CAN!</p>
 
       <form id="answerForm">
         <label for="answerInput">YOUR ANSWER</label>
+
         <div class="answer-entry">
           <input
             id="answerInput"
@@ -99,26 +116,51 @@
       </div>
 
       <ul class="answer-list" id="answerList"></ul>
+
       <p class="message" id="answerMessage" aria-live="polite"></p>
     </section>
 
+
+    <!-- ROUND FINISHED AND PERSONAL RESULTS -->
     <section class="panel finished-panel hidden" id="finishedPanel">
       <p class="eyebrow">ROUND COMPLETE</p>
+
       <h1>TIME'S<br><span>UP!</span></h1>
-      <p class="intro">Your answers have been sent to the host.</p>
+
+      <p class="intro">
+        Your answers have been sent to the host.
+      </p>
+
       <div class="finished-count">
         <strong id="finalAnswerCount">0</strong>
         <span>ANSWERS SUBMITTED</span>
       </div>
+
+      <div class="player-result-summary">
+        <h2>YOUR TOTAL SCORE</h2>
+        <strong class="player-result-score" id="playerTotalScore">0</strong>
+        <span class="player-result-score-label">POINTS SO FAR</span>
+      </div>
+
+      <div id="playerRoundResults">
+        <div class="player-results-waiting">
+          <strong>THE HOST IS CHECKING THE ANSWERS</strong>
+          <br>
+          Your results will appear here as soon as the host reveals the verdict.
+        </div>
+      </div>
+
       <h2>WAIT FOR THE NEXT ROUND</h2>
     </section>
+
 
     <footer class="player-footer">
       <span>SIGN IT!</span>
       <span>THINK FAST. SIGN FASTER.</span>
     </footer>
+
   </main>
 
- <script type="module" src="player.js"></script>
+  <script type="module" src="player.js"></script>
 </body>
 </html>

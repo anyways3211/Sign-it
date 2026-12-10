@@ -1,3 +1,4 @@
+
 // SIGN IT! — Host multiplayer controller
 
 import { auth, database, authenticationReady } from "./firebase.js";
@@ -29,11 +30,20 @@ const hostRoomMessage = document.getElementById("hostRoomMessage");
 
 const copyRoomLinkButton = document.getElementById("copyRoomLinkButton");
 
+const totalRoundsSelect = document.getElementById("totalRounds");
+const roundSettingsMessage = document.getElementById("roundSettingsMessage");
+const nextRoundButton = document.getElementById("nextRoundButton");
+
 let currentRoomCode = null;
 let currentRoomReference = null;
 let unsubscribePlayers = null;
+let unsubscribeRoomSettings = null;
 let roomJoinLink = null;
 let publishedRoundNumber = null;
+
+let totalRounds = Number(totalRoundsSelect?.value) || 5;
+let roundLimitLocked = false;
+let gameHasFinished = false;
 
 
 // --------------------------------------------------
@@ -55,6 +65,112 @@ function generateRoomCode() {
 
 
 // --------------------------------------------------
+// ROUND SETTINGS
+// --------------------------------------------------
+
+function updateRoundSettingsDisplay() {
+  if (totalRoundsSelect) {
+    totalRoundsSelect.value = String(totalRounds);
+    totalRoundsSelect.disabled = roundLimitLocked;
+  }
+
+  if (!roundSettingsMessage) return;
+
+  if (roundLimitLocked) {
+    roundSettingsMessage.textContent =
+      `Locked: this game has ${totalRounds} rounds.`;
+
+  } else {
+    roundSettingsMessage.textContent =
+      `Your game will have ${totalRounds} rounds. You can change this until round one begins.`;
+  }
+}
+
+
+async function saveRoundLimit() {
+  if (roundLimitLocked || !currentRoomReference) return;
+
+  const chosenLimit = Number(totalRoundsSelect?.value);
+
+  if (
+    !Number.isInteger(chosenLimit) ||
+    chosenLimit < 1 ||
+    chosenLimit > 10
+  ) {
+    return;
+  }
+
+  totalRounds = chosenLimit;
+
+  try {
+    await update(currentRoomReference, {
+      totalRounds
+    });
+
+    updateRoundSettingsDisplay();
+
+  } catch (error) {
+    console.error("Could not save round limit:", error);
+
+    hostRoomMessage.textContent =
+      "Couldn't save the round settings.";
+  }
+}
+
+
+async function lockRoundLimit(roundNumber) {
+  if (roundLimitLocked || roundNumber < 1) return;
+
+  roundLimitLocked = true;
+
+  updateRoundSettingsDisplay();
+
+  if (!currentRoomReference) return;
+
+  try {
+    await update(currentRoomReference, {
+      totalRounds,
+      roundLimitLocked: true,
+      roundLimitLockedAtRound: roundNumber
+    });
+
+  } catch (error) {
+    console.error("Could not lock round limit:", error);
+  }
+}
+
+
+function listenForRoomSettings() {
+  if (unsubscribeRoomSettings) {
+    unsubscribeRoomSettings();
+  }
+
+  if (!currentRoomCode) return;
+
+  unsubscribeRoomSettings = onValue(
+    ref(database, `rooms/${currentRoomCode}`),
+    snapshot => {
+      const room = snapshot.val();
+
+      if (!room) return;
+
+      if (Number.isInteger(Number(room.totalRounds))) {
+        totalRounds = Math.max(
+          1,
+          Math.min(10, Number(room.totalRounds))
+        );
+      }
+
+      roundLimitLocked = room.roundLimitLocked === true;
+      gameHasFinished = room.gameFinished === true;
+
+      updateRoundSettingsDisplay();
+    }
+  );
+}
+
+
+// --------------------------------------------------
 // CREATE ROOM
 // --------------------------------------------------
 
@@ -68,6 +184,9 @@ async function createGameRoom() {
     if (!auth.currentUser) {
       throw new Error("Host authentication is unavailable.");
     }
+
+    totalRounds = Number(totalRoundsSelect?.value) || 5;
+    totalRounds = Math.max(1, Math.min(10, totalRounds));
 
     let code = "";
     let roomExists = true;
@@ -83,11 +202,6 @@ async function createGameRoom() {
     }
 
     currentRoomCode = code;
-    window.dispatchEvent(
-  new CustomEvent("signit:roomready", {
-    detail: { roomCode: currentRoomCode }
-  })
-);
 
     currentRoomReference = ref(
       database,
@@ -99,35 +213,22 @@ async function createGameRoom() {
       hostId: auth.currentUser.uid,
       hostConnected: true,
       createdAt: serverTimestamp(),
+
+      totalRounds,
+      roundLimitLocked: false,
+      roundLimitLockedAtRound: null,
+      gameFinished: false,
+
       players: {},
       scores: {},
+
       currentRound: {
         status: "waiting"
       },
+
       rounds: {}
     });
 
-    window.dispatchEvent(
-  new CustomEvent("signit:roomready", {
-    detail: { roomCode: currentRoomCode }
-  })
-);
-
-    onDisconnect(
-      ref(database, `rooms/${currentRoomCode}/hostConnected`)
-    ).set(false);
-
-    displayRoomDetails();
-    listenForPlayers();
-
-    createRoomArea.hidden = true;
-    roomCreatedArea.hidden = false;
-
-    lobbyStatus.textContent = "ROOM OPEN";
-    hostMessage.textContent = "";
-    hostRoomMessage.textContent = "Your room is ready!";
-
-    // Tell the results and leaderboard system that a room exists.
     window.dispatchEvent(
       new CustomEvent("signit:roomready", {
         detail: {
@@ -136,6 +237,23 @@ async function createGameRoom() {
         }
       })
     );
+
+    onDisconnect(
+      ref(database, `rooms/${currentRoomCode}/hostConnected`)
+    ).set(false);
+
+    displayRoomDetails();
+    listenForPlayers();
+    listenForRoomSettings();
+
+    createRoomArea.hidden = true;
+    roomCreatedArea.hidden = false;
+
+    lobbyStatus.textContent = "ROOM OPEN";
+    hostMessage.textContent = "";
+    hostRoomMessage.textContent = "Your room is ready!";
+
+    updateRoundSettingsDisplay();
 
   } catch (error) {
     console.error("Room creation failed:", error);
@@ -272,7 +390,7 @@ function listenForPlayers() {
 // --------------------------------------------------
 
 async function publishRound(handshape, roundNumber, duration) {
-  if (!currentRoomCode) return;
+  if (!currentRoomCode || gameHasFinished) return;
 
   const handshapeNumber = Number(handshape);
   const roundNumberValue = Number(roundNumber);
@@ -283,12 +401,20 @@ async function publishRound(handshape, roundNumber, duration) {
     handshapeNumber < 1 ||
     handshapeNumber > 30 ||
     !Number.isInteger(roundNumberValue) ||
+    roundNumberValue < 1 ||
     !Number.isFinite(durationValue) ||
     durationValue <= 0
   ) {
     console.error("Invalid round information.");
     return;
   }
+
+  if (roundNumberValue > totalRounds) {
+    console.warn("The selected round limit has been reached.");
+    return;
+  }
+
+  await lockRoundLimit(roundNumberValue);
 
   const endsAt = Date.now() + durationValue * 1000;
 
@@ -305,6 +431,7 @@ async function publishRound(handshape, roundNumber, duration) {
     await update(currentRoomReference, {
       status: "active",
       currentRound: roundData,
+
       [`rounds/${roundNumberValue}/status`]: "active",
       [`rounds/${roundNumberValue}/handshape`]: handshapeNumber,
       [`rounds/${roundNumberValue}/duration`]: durationValue,
@@ -315,7 +442,7 @@ async function publishRound(handshape, roundNumber, duration) {
     publishedRoundNumber = roundNumberValue;
 
     console.log(
-      `SIGN IT: Round ${roundNumberValue} published to room ${currentRoomCode}.`
+      `SIGN IT: Round ${roundNumberValue} of ${totalRounds} published.`
     );
 
   } catch (error) {
@@ -337,10 +464,12 @@ async function publishRoundFinished() {
   try {
     await update(currentRoomReference, {
       status: "waiting",
+
       currentRound: {
         status: "finished",
         number: publishedRoundNumber
       },
+
       [`rounds/${publishedRoundNumber}/status`]: "finished",
       [`rounds/${publishedRoundNumber}/finishedAt`]: serverTimestamp()
     });
@@ -354,15 +483,59 @@ async function publishRoundFinished() {
 
 
 // --------------------------------------------------
+// FINISH THE WHOLE GAME
+// --------------------------------------------------
+
+async function finishGame() {
+  if (!currentRoomCode || gameHasFinished) return;
+
+  gameHasFinished = true;
+
+  try {
+    await update(currentRoomReference, {
+      status: "finished",
+      gameFinished: true,
+      gameFinishedAt: serverTimestamp(),
+
+      currentRound: {
+        status: "gameFinished",
+        number: publishedRoundNumber
+      }
+    });
+
+    lobbyStatus.textContent = "GAME FINISHED";
+
+    hostRoomMessage.textContent =
+      "All rounds are complete!";
+
+    window.dispatchEvent(
+      new CustomEvent("signit:gamefinished", {
+        detail: {
+          roomCode: currentRoomCode,
+          totalRounds
+        }
+      })
+    );
+
+  } catch (error) {
+    console.error("Could not finish game:", error);
+
+    gameHasFinished = false;
+  }
+}
+
+
+// --------------------------------------------------
 // RESET TO WAITING
 // --------------------------------------------------
 
 async function resetRoomRound() {
-  if (!currentRoomCode) return;
+  if (!currentRoomCode || gameHasFinished) return;
 
   try {
     await update(currentRoomReference, {
       status: "waiting",
+
       currentRound: {
         status: "waiting"
       }
@@ -371,6 +544,56 @@ async function resetRoomRound() {
   } catch (error) {
     console.error("Could not reset room:", error);
   }
+}
+
+
+// --------------------------------------------------
+// FINAL ROUND BUTTON
+// --------------------------------------------------
+
+function prepareFinalRoundButton() {
+  if (!nextRoundButton) return;
+
+  const roundText =
+    document.getElementById("activeRoundNumber")?.textContent || "";
+
+  const match = roundText.match(/\d+/);
+  const currentRound = match ? Number(match[0]) : 1;
+
+  const isFinalRound = currentRound >= totalRounds;
+
+  if (isFinalRound) {
+    nextRoundButton.textContent = "FINISH GAME";
+    nextRoundButton.classList.add("final-game-button");
+    nextRoundButton.setAttribute("aria-label", "Finish game");
+  } else {
+    nextRoundButton.textContent = "NEXT ROUND";
+    nextRoundButton.classList.remove("final-game-button");
+    nextRoundButton.removeAttribute("aria-label");
+  }
+}
+
+
+function interceptFinalRoundButton() {
+  if (!nextRoundButton) return;
+
+  nextRoundButton.addEventListener("click", async event => {
+    if (!currentRoomCode || gameHasFinished) return;
+
+    const roundText =
+      document.getElementById("activeRoundNumber")?.textContent || "";
+
+    const match = roundText.match(/\d+/);
+    const currentRound = match ? Number(match[0]) : 1;
+
+    if (currentRound < totalRounds) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    await finishGame();
+
+  }, true);
 }
 
 
@@ -397,19 +620,26 @@ function connectGameScreens() {
     const wheelIsActive = wheelScreen.classList.contains("active");
 
     if (roundIsActive && !roundWasActive) {
-      const imageSource = document.getElementById("roundImage").src;
-      const match = imageSource.match(/(\d+)\.png(?:[?#].*)?$/);
-      const handshape = match ? Number(match[1]) : null;
+      const imageSource =
+        document.getElementById("roundImage")?.src || "";
+
+      const imageMatch = imageSource.match(/(\d+)\.png(?:[?#].*)?$/);
+      const handshape = imageMatch ? Number(imageMatch[1]) : null;
 
       const roundText =
-        document.getElementById("activeRoundNumber").textContent;
+        document.getElementById("activeRoundNumber")?.textContent || "";
 
       const roundMatch = roundText.match(/\d+/);
       const roundNumber = roundMatch ? Number(roundMatch[0]) : 1;
 
       const duration = Number(
-        document.getElementById("timeLimit").value
+        document.getElementById("timeLimit")?.value
       );
+
+      if (roundNumber > totalRounds) {
+        finishGame();
+        return;
+      }
 
       if (handshape) {
         publishRound(handshape, roundNumber, duration);
@@ -418,6 +648,7 @@ function connectGameScreens() {
 
     if (finishedIsActive && !finishedWasActive) {
       publishRoundFinished();
+      prepareFinalRoundButton();
     }
 
     if (wheelIsActive && !wheelWasActive) {
@@ -453,11 +684,24 @@ window.SignItMultiplayer = {
     return auth.currentUser?.uid || null;
   },
 
+  getTotalRounds() {
+    return totalRounds;
+  },
+
+  isFinalRound(roundNumber) {
+    return Number(roundNumber) >= totalRounds;
+  },
+
+  async finishGame() {
+    return finishGame();
+  },
+
   async closeRoom() {
     if (!currentRoomReference) return;
 
     await update(currentRoomReference, {
       status: "closed",
+
       currentRound: {
         status: "finished"
       }
@@ -475,6 +719,8 @@ window.SignItMultiplayer = {
 createRoomButton.addEventListener("click", createGameRoom);
 copyRoomLinkButton.addEventListener("click", copyRoomLink);
 
+totalRoundsSelect?.addEventListener("change", saveRoundLimit);
+
 
 // --------------------------------------------------
 // INITIALISE
@@ -483,12 +729,16 @@ copyRoomLinkButton.addEventListener("click", copyRoomLink);
 async function initialiseHostMultiplayer() {
   try {
     await authenticationReady;
+
     connectGameScreens();
+    interceptFinalRoundButton();
+    updateRoundSettingsDisplay();
 
     console.log("SIGN IT: Host multiplayer ready.");
 
   } catch (error) {
     console.error("Host Firebase connection failed:", error);
+
     hostMessage.textContent = "Couldn't connect to Firebase.";
   }
 }

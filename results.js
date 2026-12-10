@@ -1,4 +1,6 @@
-// SIGN IT! — Dramatic results, host moderation and leaderboard
+
+// SIGN IT! — Dramatic results, host moderation, player comparison,
+// live leaderboard and final-game podium
 
 import { auth, database, authenticationReady } from "./firebase.js";
 
@@ -12,6 +14,7 @@ import {
 let currentRoomCode = null;
 let currentRoundNumber = null;
 let currentAnswers = [];
+let currentPlayers = {};
 let answerDecisions = {};
 let answerGroups = {};
 let resultsOverlay = null;
@@ -19,9 +22,44 @@ let resultsContent = null;
 let reviewLocked = false;
 let resultsAlreadyOpened = false;
 let leaderboardUnsubscribe = null;
+let podiumAlreadyShown = false;
 
 const finishedScreen = document.getElementById("finishedScreen");
-const wheelScreen = document.getElementById("wheelScreen");
+
+const PLAYER_COLOURS = [
+  "#FF6B9D",
+  "#62C6FF",
+  "#FFD166",
+  "#9B8CFF",
+  "#68D391",
+  "#FF9F5A",
+  "#5DE0D0",
+  "#E68BFF"
+];
+
+
+// --------------------------------------------------
+// PLAYER COLOURS
+// --------------------------------------------------
+
+function getPlayerColour(playerId) {
+  const text = String(playerId || "player");
+  let hash = 0;
+
+  for (let i = 0; i < text.length; i++) {
+    hash = ((hash << 5) - hash) + text.charCodeAt(i);
+    hash |= 0;
+  }
+
+  return PLAYER_COLOURS[Math.abs(hash) % PLAYER_COLOURS.length];
+}
+
+
+function playerColour(playerId) {
+  return currentPlayers[playerId]?.colour ||
+    currentPlayers[playerId]?.color ||
+    getPlayerColour(playerId);
+}
 
 
 // --------------------------------------------------
@@ -43,13 +81,13 @@ function addResultsStyles() {
       align-items: center;
       justify-content: center;
       padding: 24px;
-      background: rgba(8, 9, 13, 0.97);
+      background: rgba(8, 9, 13, .97);
       overflow-y: auto;
       animation: resultsFadeIn .45s ease both;
     }
 
     .signit-results-inner {
-      width: min(1050px, 100%);
+      width: min(1100px, 100%);
       margin: auto;
       text-align: center;
       color: #fff;
@@ -77,7 +115,7 @@ function addResultsStyles() {
     .signit-results-description {
       color: #bfc4d5;
       margin: 20px auto 30px;
-      max-width: 620px;
+      max-width: 650px;
       line-height: 1.6;
     }
 
@@ -204,6 +242,12 @@ function addResultsStyles() {
       filter: brightness(1.12);
     }
 
+    .signit-results-button:disabled {
+      opacity: .55;
+      cursor: wait;
+      transform: none;
+    }
+
     .signit-results-button.secondary {
       background: #292f44;
       color: #fff;
@@ -312,6 +356,230 @@ function addResultsStyles() {
       gap: 6px;
     }
 
+    /* PLAYER WORD COMPARISON */
+
+    .signit-comparison {
+      margin: 38px 0 24px;
+      padding: 24px 18px;
+      border: 1px solid #353b52;
+      border-radius: 14px;
+      background: #111522;
+      text-align: left;
+    }
+
+    .signit-comparison-heading {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    .signit-comparison-heading h3 {
+      color: #86C5FF;
+      font-family: Nunito, sans-serif;
+      font-size: 21px;
+      font-weight: 900;
+      margin: 0 0 7px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    .signit-comparison-heading p {
+      color: #9da6bf;
+      font-size: 12px;
+      margin: 0;
+    }
+
+    .signit-player-bars {
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 15px;
+      min-height: 180px;
+      overflow-x: auto;
+      padding: 12px 4px 4px;
+    }
+
+    .signit-player-bar-column {
+      flex: 1 1 110px;
+      min-width: 95px;
+      max-width: 180px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .signit-player-bar-count {
+      color: #fff;
+      font-family: Nunito, sans-serif;
+      font-size: 22px;
+      font-weight: 900;
+    }
+
+    .signit-player-bar {
+      width: 100%;
+      min-height: 8px;
+      display: flex;
+      flex-direction: column-reverse;
+      justify-content: flex-start;
+      gap: 3px;
+      padding: 5px;
+      border-radius: 8px 8px 3px 3px;
+      background: #202638;
+      border-bottom: 4px solid var(--player-colour);
+      transition: height .3s ease;
+    }
+
+    .signit-player-word {
+      display: block;
+      width: 100%;
+      padding: 7px 5px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--player-colour) 28%, #151927);
+      border: 1px solid var(--player-colour);
+      color: #fff;
+      font-size: 10px;
+      line-height: 1.2;
+      font-weight: 900;
+      text-align: center;
+      text-transform: uppercase;
+      overflow-wrap: anywhere;
+    }
+
+    .signit-player-word.not-counted {
+      opacity: .45;
+      text-decoration: line-through;
+      text-decoration-thickness: 2px;
+    }
+
+    .signit-player-bar-name {
+      color: var(--player-colour);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: .5px;
+      text-align: center;
+      text-transform: uppercase;
+      overflow-wrap: anywhere;
+    }
+
+    .signit-player-bar-caption {
+      color: #8992a9;
+      font-size: 10px;
+      font-weight: 800;
+      text-align: center;
+    }
+
+    .signit-comparison-legend {
+      margin-top: 16px;
+      color: #8992a9;
+      font-size: 11px;
+      text-align: center;
+    }
+
+    /* FINAL PODIUM */
+
+    .signit-podium {
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 14px;
+      max-width: 760px;
+      margin: 45px auto 35px;
+    }
+
+    .signit-podium-place {
+      flex: 1;
+      min-width: 0;
+      padding: 20px 12px;
+      border: 2px solid #41475e;
+      border-radius: 13px 13px 5px 5px;
+      background: #171b2b;
+      animation: podiumReveal .65s cubic-bezier(.2,.8,.2,1) both;
+      overflow-wrap: anywhere;
+    }
+
+    .signit-podium-place.first {
+      min-height: 230px;
+      border-color: #FFD166;
+      background: linear-gradient(180deg, #493a1c, #171b2b 80%);
+      box-shadow: 0 0 30px rgba(255, 209, 102, .18);
+    }
+
+    .signit-podium-place.second {
+      min-height: 185px;
+      border-color: #AAB6C8;
+      background: linear-gradient(180deg, #30394a, #171b2b 80%);
+    }
+
+    .signit-podium-place.third {
+      min-height: 155px;
+      border-color: #B77A55;
+      background: linear-gradient(180deg, #422d27, #171b2b 80%);
+    }
+
+    .signit-podium-medal {
+      font-size: 34px;
+      margin-bottom: 12px;
+    }
+
+    .signit-podium-rank {
+      color: #a9b0c5;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      margin-bottom: 12px;
+    }
+
+    .signit-podium-name {
+      color: #fff;
+      font-family: Nunito, sans-serif;
+      font-size: clamp(15px, 2.4vw, 23px);
+      font-weight: 900;
+      overflow-wrap: anywhere;
+    }
+
+    .signit-podium-score {
+      margin-top: 12px;
+      color: #FFD166;
+      font-family: Nunito, sans-serif;
+      font-size: 25px;
+      font-weight: 900;
+    }
+
+    .signit-podium-place.first .signit-podium-rank {
+      color: #FFD166;
+    }
+
+    .signit-podium-place.second .signit-podium-rank {
+      color: #C7D1E0;
+    }
+
+    .signit-podium-place.third .signit-podium-rank {
+      color: #D99B75;
+    }
+
+    .signit-game-complete-label {
+      display: inline-block;
+      margin: 8px 0 18px;
+      padding: 9px 15px;
+      border: 1px solid #86C5FF;
+      border-radius: 6px;
+      color: #86C5FF;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 3px;
+    }
+
+    @keyframes podiumReveal {
+      from {
+        opacity: 0;
+        transform: translateY(35px) scale(.92);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
     @keyframes resultsFadeIn {
       from { opacity: 0; }
       to { opacity: 1; }
@@ -334,6 +602,25 @@ function addResultsStyles() {
       .signit-results-overlay { padding: 14px; }
       .signit-answer-grid { grid-template-columns: 1fr; }
       .signit-results-title { font-size: 42px; }
+      .signit-comparison { padding: 18px 10px; }
+      .signit-player-bars { justify-content: flex-start; }
+      .signit-player-bar-column { min-width: 88px; }
+
+      .signit-podium {
+        gap: 7px;
+        margin-top: 30px;
+      }
+
+      .signit-podium-place {
+        padding: 15px 6px;
+      }
+
+      .signit-podium-place.first { min-height: 195px; }
+      .signit-podium-place.second { min-height: 160px; }
+      .signit-podium-place.third { min-height: 130px; }
+
+      .signit-podium-medal { font-size: 25px; }
+      .signit-podium-score { font-size: 19px; }
     }
   `;
 
@@ -342,7 +629,7 @@ function addResultsStyles() {
 
 
 // --------------------------------------------------
-// LEADERBOARD ON HOME SCREEN
+// HOME LEADERBOARD
 // --------------------------------------------------
 
 function createHomeLeaderboard() {
@@ -376,6 +663,7 @@ function renderLeaderboard(players, scores) {
   const entries = Object.entries(players || {}).map(([id, player]) => ({
     id,
     name: player.name || "Player",
+    colour: player.colour || player.color || getPlayerColour(id),
     score: Number((scores || {})[id] || 0)
   }));
 
@@ -397,6 +685,8 @@ function renderLeaderboard(players, scores) {
 
     const name = document.createElement("span");
     name.textContent = `${index + 1}. ${player.name}`;
+    name.style.borderLeft = `4px solid ${player.colour}`;
+    name.style.paddingLeft = "9px";
 
     const points = document.createElement("span");
     points.className = "signit-leaderboard-points";
@@ -412,20 +702,23 @@ function renderLeaderboard(players, scores) {
 function listenForLeaderboard() {
   if (!currentRoomCode) return;
 
-  if (leaderboardUnsubscribe) {
-    leaderboardUnsubscribe();
-  }
+  if (leaderboardUnsubscribe) leaderboardUnsubscribe();
 
-  const roomReference = ref(database, `rooms/${currentRoomCode}`);
+  leaderboardUnsubscribe = onValue(
+    ref(database, `rooms/${currentRoomCode}`),
+    snapshot => {
+      const room = snapshot.val() || {};
 
-  leaderboardUnsubscribe = onValue(roomReference, snapshot => {
-    const room = snapshot.val() || {};
+      currentPlayers = room.players || {};
 
-    renderLeaderboard(
-      room.players || {},
-      room.scores || {}
-    );
-  });
+      renderLeaderboard(room.players || {}, room.scores || {});
+
+      // Automatically show the podium when Firebase marks the game finished.
+      if (room.gameFinished === true) {
+        showFinalPodium(room);
+      }
+    }
+  );
 }
 
 
@@ -442,13 +735,11 @@ function normaliseAnswer(answer) {
 
 
 // --------------------------------------------------
-// CREATE RESULTS OVERLAY
+// RESULTS OVERLAY
 // --------------------------------------------------
 
 function createResultsOverlay() {
-  if (resultsOverlay) {
-    resultsOverlay.remove();
-  }
+  if (resultsOverlay) resultsOverlay.remove();
 
   resultsOverlay = document.createElement("div");
   resultsOverlay.className = "signit-results-overlay";
@@ -466,77 +757,93 @@ function createResultsOverlay() {
   `;
 
   document.body.appendChild(resultsOverlay);
-
-  resultsContent = resultsOverlay.querySelector(
-    "#signitResultsContent"
-  );
+  resultsContent = resultsOverlay.querySelector("#signitResultsContent");
 }
 
 
 // --------------------------------------------------
-// LOAD ANSWERS
+// LOAD ROUND ANSWERS
 // --------------------------------------------------
 
 async function loadRoundAnswers(roomCode, roundNumber) {
-  const answersReference = ref(
-    database,
-    `rooms/${roomCode}/rounds/${roundNumber}/answers`
-  );
+  const roundPath = `rooms/${roomCode}/rounds/${roundNumber}`;
 
-  const playersReference = ref(
-    database,
-    `rooms/${roomCode}/players`
-  );
-
-  const [answersSnapshot, playersSnapshot] = await Promise.all([
-    get(answersReference),
-    get(playersReference)
+  const [
+    answersByPlayerSnapshot,
+    legacyAnswersSnapshot,
+    playersSnapshot,
+    reviewSnapshot
+  ] = await Promise.all([
+    get(ref(database, `${roundPath}/answersByPlayer`)),
+    get(ref(database, `${roundPath}/answers`)),
+    get(ref(database, `rooms/${roomCode}/players`)),
+    get(ref(database, `${roundPath}/review`))
   ]);
 
-  const rawAnswers = answersSnapshot.val() || {};
-  const players = playersSnapshot.val() || {};
+  currentPlayers = playersSnapshot.val() || {};
 
-  currentAnswers = Object.entries(rawAnswers).map(([id, answer]) => ({
-    id,
-    text: String(answer.text || answer.answer || "").trim(),
-    playerId: answer.playerId || "",
-    playerName:
-      answer.playerName ||
-      players[answer.playerId]?.name ||
-      "Player",
-    submittedAt: answer.submittedAt || 0
-  })).filter(answer => answer.text);
+  const answersByPlayer = answersByPlayerSnapshot.val() || {};
+  const legacyAnswers = legacyAnswersSnapshot.val() || {};
+  const collected = [];
 
-  currentAnswers.sort((a, b) => {
-    return Number(a.submittedAt || 0) - Number(b.submittedAt || 0);
+  Object.entries(answersByPlayer).forEach(([playerId, playerAnswers]) => {
+    Object.entries(playerAnswers || {}).forEach(([id, answer]) => {
+      collected.push({
+        id,
+        text: String(answer.text || answer.answer || "").trim(),
+        playerId: answer.playerId || playerId,
+        playerName:
+          answer.playerName ||
+          currentPlayers[playerId]?.name ||
+          "Player",
+        submittedAt: answer.submittedAt || 0
+      });
+    });
   });
+
+  Object.entries(legacyAnswers).forEach(([id, answer]) => {
+    collected.push({
+      id,
+      text: String(answer.text || answer.answer || "").trim(),
+      playerId: answer.playerId || "",
+      playerName:
+        answer.playerName ||
+        currentPlayers[answer.playerId]?.name ||
+        "Player",
+      submittedAt: answer.submittedAt || 0
+    });
+  });
+
+  const seen = new Set();
+
+  currentAnswers = collected
+    .filter(answer => {
+      if (!answer.text) return false;
+
+      const key = `${answer.playerId}:${answer.id}`;
+
+      if (seen.has(key)) return false;
+
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => Number(a.submittedAt || 0) - Number(b.submittedAt || 0));
 
   answerGroups = {};
 
   currentAnswers.forEach(answer => {
-    const normalised = normaliseAnswer(answer.text);
+    const key = normaliseAnswer(answer.text);
 
-    if (!answerGroups[normalised]) {
-      answerGroups[normalised] = [];
-    }
+    if (!answerGroups[key]) answerGroups[key] = [];
 
-    answerGroups[normalised].push(answer);
+    answerGroups[key].push(answer);
   });
 
-  const reviewReference = ref(
-    database,
-    `rooms/${roomCode}/rounds/${roundNumber}/review`
-  );
-
-  const reviewSnapshot = await get(reviewReference);
   const savedReview = reviewSnapshot.val() || {};
 
   answerDecisions = savedReview.decisions || {};
   reviewLocked = savedReview.finalized === true;
 
-  // First-time defaults:
-  // Unique answers are accepted.
-  // Identical answers are all rejected until the host chooses one.
   currentAnswers.forEach(answer => {
     if (typeof answerDecisions[answer.id] === "undefined") {
       const group = answerGroups[normaliseAnswer(answer.text)];
@@ -544,11 +851,12 @@ async function loadRoundAnswers(roomCode, roundNumber) {
     }
   });
 
-  // Make sure only one submission in a duplicate group can be accepted.
   Object.values(answerGroups).forEach(group => {
     if (group.length <= 1) return;
 
-    const accepted = group.filter(answer => answerDecisions[answer.id] === true);
+    const accepted = group.filter(
+      answer => answerDecisions[answer.id] === true
+    );
 
     if (accepted.length > 1) {
       group.forEach(answer => {
@@ -570,14 +878,13 @@ async function loadRoundAnswers(roomCode, roundNumber) {
 async function saveDecisions() {
   if (!currentRoomCode || currentRoundNumber === null || reviewLocked) return;
 
-  const decisionsReference = ref(
-    database,
-    `rooms/${currentRoomCode}/rounds/${currentRoundNumber}/review`
+  await update(
+    ref(
+      database,
+      `rooms/${currentRoomCode}/rounds/${currentRoundNumber}/review`
+    ),
+    { decisions: answerDecisions }
   );
-
-  await update(decisionsReference, {
-    decisions: answerDecisions
-  });
 }
 
 
@@ -592,9 +899,8 @@ async function toggleAnswer(answer) {
   const currentlyAccepted = answerDecisions[answer.id] === true;
 
   if (group.length > 1) {
-    // Only one person can score for an identical answer.
-    group.forEach(groupAnswer => {
-      answerDecisions[groupAnswer.id] = false;
+    group.forEach(item => {
+      answerDecisions[item.id] = false;
     });
 
     if (!currentlyAccepted) {
@@ -610,7 +916,116 @@ async function toggleAnswer(answer) {
 
 
 // --------------------------------------------------
-// RENDER ANSWER CARDS
+// PLAYER COMPARISON BARGRAPH
+// --------------------------------------------------
+
+function renderPlayerComparison(container) {
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  const section = document.createElement("section");
+  section.className = "signit-comparison";
+
+  const heading = document.createElement("div");
+  heading.className = "signit-comparison-heading";
+  heading.innerHTML = `
+    <h3>PLAYER SHOWDOWN</h3>
+    <p>Every word submitted this round, grouped by player.</p>
+  `;
+
+  const bars = document.createElement("div");
+  bars.className = "signit-player-bars";
+
+  const playerIds = Object.keys(currentPlayers);
+
+  currentAnswers.forEach(answer => {
+    if (answer.playerId && !playerIds.includes(answer.playerId)) {
+      playerIds.push(answer.playerId);
+    }
+  });
+
+  if (playerIds.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "signit-results-empty";
+    empty.textContent = "No players have joined this room yet.";
+
+    section.appendChild(empty);
+    container.appendChild(section);
+    return;
+  }
+
+  const playerData = playerIds.map(id => {
+    const player = currentPlayers[id] || {};
+    const answers = currentAnswers.filter(
+      answer => answer.playerId === id
+    );
+
+    return {
+      id,
+      name: player.name || answers[0]?.playerName || "Player",
+      colour: playerColour(id),
+      answers
+    };
+  });
+
+  playerData.sort((a, b) => b.answers.length - a.answers.length);
+
+  playerData.forEach(player => {
+    const column = document.createElement("div");
+    column.className = "signit-player-bar-column";
+    column.style.setProperty("--player-colour", player.colour);
+
+    const count = document.createElement("div");
+    count.className = "signit-player-bar-count";
+    count.textContent = String(player.answers.length);
+
+    const bar = document.createElement("div");
+    bar.className = "signit-player-bar";
+
+    player.answers.forEach(answer => {
+      const word = document.createElement("div");
+      const accepted = answerDecisions[answer.id] === true;
+
+      word.className = `signit-player-word ${accepted ? "" : "not-counted"}`;
+      word.textContent = answer.text;
+      word.title = accepted ? "Accepted — 1 point" : "Not counted";
+
+      bar.appendChild(word);
+    });
+
+    const name = document.createElement("div");
+    name.className = "signit-player-bar-name";
+    name.textContent = player.name;
+
+    const caption = document.createElement("div");
+    caption.className = "signit-player-bar-caption";
+    caption.textContent =
+      `${player.answers.length} ${player.answers.length === 1 ? "WORD" : "WORDS"}`;
+
+    column.appendChild(count);
+    column.appendChild(bar);
+    column.appendChild(name);
+    column.appendChild(caption);
+
+    bars.appendChild(column);
+  });
+
+  const legend = document.createElement("div");
+  legend.className = "signit-comparison-legend";
+  legend.textContent =
+    "Crossed-out words were not counted. Each accepted word earns one point.";
+
+  section.appendChild(heading);
+  section.appendChild(bars);
+  section.appendChild(legend);
+
+  container.appendChild(section);
+}
+
+
+// --------------------------------------------------
+// RENDER HOST ANSWER CARDS
 // --------------------------------------------------
 
 function renderAnswerCards() {
@@ -624,10 +1039,7 @@ function renderAnswerCards() {
 
     const card = document.createElement("button");
     card.type = "button";
-
-    card.className =
-      `signit-answer-card ${accepted ? "accepted" : "rejected"}`;
-
+    card.className = `signit-answer-card ${accepted ? "accepted" : "rejected"}`;
     card.style.animationDelay = `${index * 0.045}s`;
     card.disabled = reviewLocked;
 
@@ -638,6 +1050,7 @@ function renderAnswerCards() {
     const player = document.createElement("span");
     player.className = "signit-answer-player";
     player.textContent = answer.playerName;
+    player.style.color = playerColour(answer.playerId);
 
     const status = document.createElement("span");
     status.className = "signit-answer-status";
@@ -665,32 +1078,30 @@ function renderAnswerCards() {
 
     grid.appendChild(card);
   });
+
+  renderPlayerComparison(
+    resultsContent.querySelector("#signitReviewComparison")
+  );
 }
 
 
 // --------------------------------------------------
-// REVEAL ANSWERS ONE BY ONE
+// DRAMATIC ANSWER REVEAL
 // --------------------------------------------------
 
 async function animateAnswerReveal() {
   resultsContent.innerHTML = `
-    <div class="signit-results-progress">
-      THE ANSWERS ARE COMING IN...
-    </div>
+    <div class="signit-results-progress">THE ANSWERS ARE COMING IN...</div>
     <div class="signit-answer-grid"></div>
   `;
 
   const grid = resultsContent.querySelector(".signit-answer-grid");
 
-  for (let i = 0; i < currentAnswers.length; i++) {
-    const answer = currentAnswers[i];
+  for (const answer of currentAnswers) {
     const accepted = answerDecisions[answer.id] === true;
 
     const card = document.createElement("div");
-    card.className =
-      `signit-answer-card ${accepted ? "accepted" : "rejected"}`;
-
-    card.style.animationDelay = "0s";
+    card.className = `signit-answer-card ${accepted ? "accepted" : "rejected"}`;
 
     const word = document.createElement("span");
     word.className = "signit-answer-word";
@@ -699,16 +1110,14 @@ async function animateAnswerReveal() {
     const player = document.createElement("span");
     player.className = "signit-answer-player";
     player.textContent = answer.playerName;
+    player.style.color = playerColour(answer.playerId);
 
     card.appendChild(word);
     card.appendChild(player);
+
     grid.appendChild(card);
 
     await new Promise(resolve => window.setTimeout(resolve, 320));
-
-    if (!accepted) {
-      card.classList.add("rejected");
-    }
   }
 
   await new Promise(resolve => window.setTimeout(resolve, 550));
@@ -730,8 +1139,11 @@ function showReviewControls() {
 
     <div class="signit-answer-grid"></div>
 
+    <div id="signitReviewComparison"></div>
+
     <p class="signit-review-hint">
       Blue = accepted. Pink strike-through = rejected.
+      Each player has their own colour in the comparison below.
     </p>
 
     <div>
@@ -759,17 +1171,14 @@ async function finaliseResults() {
   }
 
   const button = document.getElementById("signitFinaliseButton");
+
   if (button) {
     button.disabled = true;
     button.textContent = "COUNTING THE POINTS...";
   }
 
   try {
-    const roomReference = ref(
-      database,
-      `rooms/${currentRoomCode}`
-    );
-
+    const roomReference = ref(database, `rooms/${currentRoomCode}`);
     const roomSnapshot = await get(roomReference);
     const room = roomSnapshot.val() || {};
 
@@ -779,8 +1188,6 @@ async function finaliseResults() {
 
     const scores = { ...(room.scores || {}) };
     const acceptedAnswers = [];
-
-    // One accepted answer per normalised word.
     const acceptedGroups = new Set();
 
     currentAnswers.forEach(answer => {
@@ -799,6 +1206,46 @@ async function finaliseResults() {
       }
     });
 
+    const playerIds = new Set([
+      ...Object.keys(room.players || {}),
+      ...currentAnswers.map(answer => answer.playerId).filter(Boolean)
+    ]);
+
+    const playerResults = {};
+
+    playerIds.forEach(playerId => {
+      const ownAnswers = currentAnswers.filter(
+        answer => answer.playerId === playerId
+      );
+
+      const answers = ownAnswers.map(answer => {
+        const counted = answerDecisions[answer.id] === true;
+        const duplicate =
+          answerGroups[normaliseAnswer(answer.text)]?.length > 1;
+
+        return {
+          text: answer.text,
+          counted,
+          reason: counted
+            ? "accepted"
+            : duplicate
+              ? "duplicate"
+              : "host-rejected"
+        };
+      });
+
+      const pointsEarned = answers.filter(
+        answer => answer.counted
+      ).length;
+
+      playerResults[playerId] = {
+        answers,
+        pointsEarned,
+        totalScore: Number(scores[playerId] || 0),
+        finalized: true
+      };
+    });
+
     const reviewData = {
       decisions: answerDecisions,
       finalized: true,
@@ -813,14 +1260,13 @@ async function finaliseResults() {
 
     await update(roomReference, {
       scores,
-      [`rounds/${currentRoundNumber}/review`]: reviewData
+      [`rounds/${currentRoundNumber}/review`]: reviewData,
+      [`rounds/${currentRoundNumber}/playerResults`]: playerResults
     });
 
     reviewLocked = true;
 
     showFinalAnswers();
-
-    // Refresh the home leaderboard immediately.
     renderLeaderboard(room.players || {}, scores);
 
   } catch (error) {
@@ -859,6 +1305,8 @@ function showFinalAnswers() {
 
     <div id="signitFinalAnswers"></div>
 
+    <div id="signitFinalComparison"></div>
+
     <div class="signit-leaderboard">
       <h3>★ CURRENT LEADERBOARD</h3>
       <ol class="signit-leaderboard-list" id="signitFinalLeaderboard"></ol>
@@ -875,6 +1323,7 @@ function showFinalAnswers() {
     const empty = document.createElement("div");
     empty.className = "signit-results-empty";
     empty.textContent = "No answers were accepted this round.";
+
     finalAnswers.appendChild(empty);
   } else {
     acceptedAnswers.forEach((answer, index) => {
@@ -882,31 +1331,37 @@ function showFinalAnswers() {
       item.className = "signit-final-answer";
       item.style.animationDelay = `${index * 0.12}s`;
       item.textContent = `${answer.text} — ${answer.playerName}`;
+
       finalAnswers.appendChild(item);
     });
   }
+
+  renderPlayerComparison(
+    resultsContent.querySelector("#signitFinalComparison")
+  );
 
   loadFinalLeaderboard();
 
   document.getElementById("signitBackToWheel")
     .addEventListener("click", () => {
-      if (resultsOverlay) {
-        resultsOverlay.remove();
-        resultsOverlay = null;
-      }
-
+      resultsOverlay?.remove();
+      resultsOverlay = null;
+      resultsContent = null;
       resultsAlreadyOpened = false;
 
-      const nextButton = document.getElementById("nextRoundButton");
-      if (nextButton) {
-        nextButton.click();
-      }
+      // On the final round, host-multiplayer.js intercepts this click
+      // and finishes the game instead of starting another round.
+      document.getElementById("nextRoundButton")?.click();
     });
 }
 
 
+// --------------------------------------------------
+// FINAL LEADERBOARD
+// --------------------------------------------------
+
 async function loadFinalLeaderboard() {
-  const list = resultsContent.querySelector("#signitFinalLeaderboard");
+  const list = resultsContent?.querySelector("#signitFinalLeaderboard");
   if (!list) return;
 
   const roomSnapshot = await get(
@@ -918,11 +1373,15 @@ async function loadFinalLeaderboard() {
   const scores = room.scores || {};
 
   const entries = Object.entries(players).map(([id, player]) => ({
+    id,
     name: player.name || "Player",
+    colour: player.colour || player.color || getPlayerColour(id),
     score: Number(scores[id] || 0)
   }));
 
-  entries.sort((a, b) => b.score - a.score);
+  entries.sort(
+    (a, b) => b.score - a.score || a.name.localeCompare(b.name)
+  );
 
   list.innerHTML = "";
 
@@ -932,14 +1391,175 @@ async function loadFinalLeaderboard() {
 
     const name = document.createElement("span");
     name.textContent = `${index + 1}. ${player.name}`;
+    name.style.borderLeft = `4px solid ${player.colour}`;
+    name.style.paddingLeft = "9px";
 
     const points = document.createElement("span");
     points.className = "signit-leaderboard-points";
-    points.textContent = `${player.score} PTS`;
+    points.textContent =
+      `${player.score} ${player.score === 1 ? "PT" : "PTS"}`;
 
     item.appendChild(name);
     item.appendChild(points);
+
     list.appendChild(item);
+  });
+}
+
+
+// --------------------------------------------------
+// FINAL GAME PODIUM
+// --------------------------------------------------
+
+function showFinalPodium(room) {
+  if (podiumAlreadyShown || !room) return;
+
+  podiumAlreadyShown = true;
+
+  currentPlayers = room.players || {};
+
+  const players = room.players || {};
+  const scores = room.scores || {};
+
+  const entries = Object.entries(players).map(([id, player]) => ({
+    id,
+    name: player.name || "Player",
+    colour: player.colour || player.color || getPlayerColour(id),
+    score: Number(scores[id] || 0)
+  }));
+
+  entries.sort(
+    (a, b) => b.score - a.score || a.name.localeCompare(b.name)
+  );
+
+  createResultsOverlay();
+
+  const totalRounds =
+    Number(room.totalRounds) ||
+    Number(room.currentRound?.number) ||
+    0;
+
+  const roundDescription = totalRounds
+    ? `The ${totalRounds}-round game is complete. Here are the final scores.`
+    : "The game is complete. Here are the final scores.";
+
+  resultsContent.innerHTML = `
+    <div class="signit-game-complete-label">GAME COMPLETE</div>
+
+    <div class="signit-results-kicker">SIGN IT! — FINAL RESULTS</div>
+
+    <h1 class="signit-results-title">THE CHAMPIONS</h1>
+
+    <p class="signit-results-description">
+      ${roundDescription}
+    </p>
+
+    <div id="signitFinalPodium" class="signit-podium"></div>
+
+    <div class="signit-leaderboard">
+      <h3>★ FINAL LEADERBOARD</h3>
+      <ol class="signit-leaderboard-list" id="signitChampionsLeaderboard"></ol>
+    </div>
+  `;
+
+  const podium = resultsContent.querySelector("#signitFinalPodium");
+
+  if (entries.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "signit-results-empty";
+    empty.textContent = "No players were recorded in this game.";
+
+    podium.appendChild(empty);
+  } else {
+    // Display the podium in visual order: second, first, third.
+    // Third place is automatically omitted when there are only two players.
+    const visualOrder = [];
+
+    if (entries.length >= 2) {
+      visualOrder.push({
+        player: entries[1],
+        position: 2,
+        label: "SECOND PLACE",
+        medal: "🥈",
+        className: "second"
+      });
+    }
+
+    visualOrder.push({
+      player: entries[0],
+      position: 1,
+      label: "CHAMPION",
+      medal: "🏆",
+      className: "first"
+    });
+
+    if (entries.length >= 3) {
+      visualOrder.push({
+        player: entries[2],
+        position: 3,
+        label: "THIRD PLACE",
+        medal: "🥉",
+        className: "third"
+      });
+    }
+
+    visualOrder.forEach((place, index) => {
+      const card = document.createElement("div");
+
+      card.className =
+        `signit-podium-place ${place.className}`;
+
+      card.style.animationDelay = `${index * 0.2}s`;
+
+      const medal = document.createElement("div");
+      medal.className = "signit-podium-medal";
+      medal.textContent = place.medal;
+
+      const rank = document.createElement("div");
+      rank.className = "signit-podium-rank";
+      rank.textContent = place.label;
+
+      const name = document.createElement("div");
+      name.className = "signit-podium-name";
+      name.textContent = place.player.name;
+      name.style.color = place.player.colour;
+
+      const score = document.createElement("div");
+      score.className = "signit-podium-score";
+      score.textContent =
+        `${place.player.score} ${place.player.score === 1 ? "PT" : "PTS"}`;
+
+      card.appendChild(medal);
+      card.appendChild(rank);
+      card.appendChild(name);
+      card.appendChild(score);
+
+      podium.appendChild(card);
+    });
+  }
+
+  const leaderboard = resultsContent.querySelector(
+    "#signitChampionsLeaderboard"
+  );
+
+  entries.forEach((player, index) => {
+    const item = document.createElement("li");
+    item.className = "signit-leaderboard-row";
+
+    const name = document.createElement("span");
+    name.textContent = `${index + 1}. ${player.name}`;
+    name.style.borderLeft = `4px solid ${player.colour}`;
+    name.style.paddingLeft = "9px";
+
+    const points = document.createElement("span");
+    points.className = "signit-leaderboard-points";
+    points.textContent =
+      `${player.score} ${player.score === 1 ? "PT" : "PTS"}`;
+
+    item.appendChild(name);
+    item.appendChild(points);
+
+    leaderboard.appendChild(item);
   });
 }
 
@@ -965,12 +1585,6 @@ async function openRoundResults() {
     createResultsOverlay();
 
     if (reviewLocked) {
-      currentAnswers.forEach(answer => {
-        if (typeof answerDecisions[answer.id] === "undefined") {
-          answerDecisions[answer.id] = false;
-        }
-      });
-
       showFinalAnswers();
       return;
     }
@@ -980,6 +1594,7 @@ async function openRoundResults() {
         <div class="signit-results-empty">
           No answers were submitted this round.
         </div>
+
         <button class="signit-results-button" id="signitEmptyBack">
           BACK TO THE WHEEL
         </button>
@@ -987,9 +1602,11 @@ async function openRoundResults() {
 
       document.getElementById("signitEmptyBack")
         .addEventListener("click", () => {
-          resultsOverlay.remove();
+          resultsOverlay?.remove();
           resultsOverlay = null;
+          resultsContent = null;
           resultsAlreadyOpened = false;
+
           document.getElementById("nextRoundButton")?.click();
         });
 
@@ -1007,6 +1624,7 @@ async function openRoundResults() {
       <div class="signit-results-empty">
         Couldn't load the answers. Check the Firebase connection and try again.
       </div>
+
       <button class="signit-results-button" id="signitRetryResults">
         TRY AGAIN
       </button>
@@ -1015,8 +1633,11 @@ async function openRoundResults() {
     document.getElementById("signitRetryResults")
       .addEventListener("click", () => {
         resultsAlreadyOpened = false;
+
         resultsOverlay?.remove();
         resultsOverlay = null;
+        resultsContent = null;
+
         openRoundResults();
       });
   }
@@ -1033,9 +1654,12 @@ function watchFinishedScreen() {
   const observer = new MutationObserver(() => {
     const isFinished = finishedScreen.classList.contains("active");
 
-    if (isFinished && currentRoomCode && !resultsAlreadyOpened) {
-      // Give the host's multiplayer controller a moment to publish
-      // the finished state before we load the submissions.
+    if (
+      isFinished &&
+      currentRoomCode &&
+      !resultsAlreadyOpened &&
+      !podiumAlreadyShown
+    ) {
       window.setTimeout(openRoundResults, 450);
     }
 
@@ -1052,6 +1676,33 @@ function watchFinishedScreen() {
 
 
 // --------------------------------------------------
+// GAME FINISHED EVENT
+// --------------------------------------------------
+
+async function handleGameFinished(event) {
+  const eventRoomCode = event.detail?.roomCode;
+
+  if (!eventRoomCode) return;
+
+  currentRoomCode = eventRoomCode;
+
+  try {
+    const snapshot = await get(
+      ref(database, `rooms/${currentRoomCode}`)
+    );
+
+    const room = snapshot.val() || {};
+
+    if (room.gameFinished === true) {
+      showFinalPodium(room);
+    }
+  } catch (error) {
+    console.error("Could not load final game results:", error);
+  }
+}
+
+
+// --------------------------------------------------
 // ROOM READY
 // --------------------------------------------------
 
@@ -1059,6 +1710,9 @@ function handleRoomReady(event) {
   currentRoomCode = event.detail?.roomCode || null;
 
   if (!currentRoomCode) return;
+
+  podiumAlreadyShown = false;
+  resultsAlreadyOpened = false;
 
   createHomeLeaderboard();
   listenForLeaderboard();
@@ -1074,10 +1728,10 @@ async function initialiseResults() {
   createHomeLeaderboard();
 
   window.addEventListener("signit:roomready", handleRoomReady);
+  window.addEventListener("signit:gamefinished", handleGameFinished);
 
   await authenticationReady;
 
-  // Support a room that was created before this file finished loading.
   const existingRoomCode =
     window.SignItMultiplayer?.getRoomCode();
 
@@ -1088,7 +1742,7 @@ async function initialiseResults() {
 
   watchFinishedScreen();
 
-  console.log("SIGN IT: Results and leaderboard ready.");
+  console.log("SIGN IT: Results, leaderboard and final podium ready.");
 }
 
 initialiseResults().catch(error => {

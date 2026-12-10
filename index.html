@@ -12,8 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="multiplayer.css">
+  <link rel="stylesheet" href="multiplayer.css">
 </head>
 
 <body>
@@ -30,7 +29,6 @@
     </div>
   </header>
 
-  <!-- Animated decoration stays in the two outer gutters only. -->
   <div class="lava-gutter lava-gutter-left" aria-hidden="true">
     <span></span><span></span><span></span>
   </div>
@@ -84,18 +82,18 @@
 
         </div>
 
-
         <!-- HOST SIDE PANEL -->
         <aside class="side-panel">
 
-          <!-- TIMER SETTINGS -->
+          <!-- GAME SETTINGS -->
           <div class="side-card timer-card">
-            <span class="eyebrow">ROUND TIMER</span>
-            <h2>Beat the clock.</h2>
+
+            <span class="eyebrow">GAME SETTINGS</span>
+            <h2>Set the challenge.</h2>
 
             <div class="timer-display" id="timerDisplay">1:00</div>
 
-            <label for="timeLimit">Choose your time limit</label>
+            <label for="timeLimit">ROUND TIME LIMIT</label>
 
             <select id="timeLimit">
               <option value="30">30 seconds</option>
@@ -105,8 +103,30 @@
               <option value="120">2 minutes</option>
               <option value="180">3 minutes</option>
             </select>
-          </div>
 
+            <!-- NEW: TOTAL NUMBER OF ROUNDS -->
+            <div class="round-settings">
+              <label for="totalRounds">NUMBER OF ROUNDS</label>
+
+              <select id="totalRounds">
+                <option value="1">1 round</option>
+                <option value="2">2 rounds</option>
+                <option value="3">3 rounds</option>
+                <option value="4">4 rounds</option>
+                <option value="5" selected>5 rounds</option>
+                <option value="6">6 rounds</option>
+                <option value="7">7 rounds</option>
+                <option value="8">8 rounds</option>
+                <option value="9">9 rounds</option>
+                <option value="10">10 rounds</option>
+              </select>
+
+              <p id="roundSettingsMessage">
+                Choose how many rounds your game will have.
+              </p>
+            </div>
+
+          </div>
 
           <!-- MULTIPLAYER HOST LOBBY -->
           <div class="side-card lobby-card" id="hostLobbyCard">
@@ -118,7 +138,7 @@
 
             <h2>Get everyone in.</h2>
 
-            <!-- Before a room is created -->
+            <!-- BEFORE ROOM CREATION -->
             <div id="createRoomArea">
 
               <div class="join-placeholder">
@@ -140,8 +160,7 @@
 
             </div>
 
-
-            <!-- After a room is created -->
+            <!-- AFTER ROOM CREATION -->
             <div id="roomCreatedArea" hidden>
 
               <div class="room-code-heading">
@@ -354,7 +373,7 @@
   <div class="toast" id="toast" role="status"></div>
 
 
-    <!-- QR CODE GENERATOR -->
+  <!-- QR CODE GENERATOR -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
   <!-- FIREBASE AND GAME SCRIPTS -->

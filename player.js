@@ -1,6 +1,6 @@
 
 // SIGN IT! — Phone player experience
-// Uses the shared Firebase project in firebase.js.
+// Each player's answers and final results are stored separately.
 
 import { auth, database, authenticationReady } from "./firebase.js";
 
@@ -44,6 +44,8 @@ const answerList = $("answerList");
 const answerMessage = $("answerMessage");
 
 const finalAnswerCount = $("finalAnswerCount");
+const playerRoundResults = $("playerRoundResults");
+const playerTotalScore = $("playerTotalScore");
 
 let currentRoomCode = "";
 let currentPlayerName = "";
@@ -56,6 +58,165 @@ let timerInterval = null;
 let unsubscribeRound = null;
 let unsubscribeAnswers = null;
 let unsubscribeConnection = null;
+let unsubscribePlayerResults = null;
+let unsubscribePlayerScore = null;
+
+const PLAYER_COLOURS = [
+  "#FF6B9D",
+  "#62C6FF",
+  "#FFD166",
+  "#9B8CFF",
+  "#68D391",
+  "#FF9F5A",
+  "#5DE0D0",
+  "#E68BFF"
+];
+
+
+// --------------------------------------------------
+// PLAYER COLOUR
+// --------------------------------------------------
+
+function getPlayerColour(playerId) {
+  const text = String(playerId || "player");
+  let hash = 0;
+
+  for (let i = 0; i < text.length; i++) {
+    hash = ((hash << 5) - hash) + text.charCodeAt(i);
+    hash |= 0;
+  }
+
+  return PLAYER_COLOURS[Math.abs(hash) % PLAYER_COLOURS.length];
+}
+
+
+// --------------------------------------------------
+// ADD PHONE RESULTS STYLES
+// --------------------------------------------------
+
+function addPhoneResultsStyles() {
+  if (document.getElementById("signItPhoneResultsStyles")) return;
+
+  const style = document.createElement("style");
+  style.id = "signItPhoneResultsStyles";
+
+  style.textContent = `
+    .player-result-summary {
+      margin: 22px 0;
+      padding: 20px;
+      border: 1px solid #353b52;
+      border-radius: 14px;
+      background: #111522;
+      text-align: center;
+    }
+
+    .player-result-summary h2 {
+      margin: 0 0 12px;
+      color: #86C5FF;
+      font-size: 15px;
+      font-weight: 900;
+      letter-spacing: 2px;
+    }
+
+    .player-result-score {
+      display: block;
+      color: #FFD166;
+      font-size: 54px;
+      line-height: 1;
+      font-weight: 900;
+    }
+
+    .player-result-score-label {
+      display: block;
+      margin-top: 7px;
+      color: #a9b0c5;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 2px;
+    }
+
+    .player-result-words {
+      display: grid;
+      gap: 9px;
+      margin: 20px 0;
+      padding: 0;
+      list-style: none;
+      text-align: left;
+    }
+
+    .player-result-word {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 13px;
+      border: 1px solid #41475e;
+      border-radius: 9px;
+      background: #171b2b;
+      color: #fff;
+    }
+
+    .player-result-word-name {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      font-weight: 900;
+      text-transform: uppercase;
+    }
+
+    .player-result-word-status {
+      flex-shrink: 0;
+      font-size: 10px;
+      font-weight: 900;
+      letter-spacing: .5px;
+      text-align: right;
+    }
+
+    .player-result-word.counted {
+      border-color: #68D391;
+      background: rgba(104, 211, 145, .09);
+    }
+
+    .player-result-word.counted .player-result-word-status {
+      color: #68D391;
+    }
+
+    .player-result-word.not-counted {
+      border-color: #71334f;
+      background: rgba(255, 57, 125, .07);
+    }
+
+    .player-result-word.not-counted .player-result-word-status {
+      color: #ff8db5;
+    }
+
+    .player-result-explanation {
+      display: block;
+      margin-top: 4px;
+      color: #929bb1;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0;
+    }
+
+    .player-results-waiting {
+      margin: 20px 0;
+      padding: 18px;
+      border: 1px dashed #41475e;
+      border-radius: 10px;
+      color: #a9b0c5;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .player-result-empty {
+      color: #a9b0c5;
+      padding: 16px;
+      text-align: center;
+    }
+  `;
+
+  document.head.appendChild(style);
+}
 
 
 // --------------------------------------------------
@@ -75,10 +236,7 @@ function showPanel(panelToShow) {
 // --------------------------------------------------
 
 function setConnectionStatus(connected) {
-  connectionStatus.classList.remove(
-    "connected",
-    "disconnected"
-  );
+  connectionStatus.classList.remove("connected", "disconnected");
 
   connectionStatus.classList.add(
     connected ? "connected" : "disconnected"
@@ -169,7 +327,6 @@ async function joinRoom(event) {
     currentPlayerName = playerName;
 
     const roomReference = ref(database, roomPath());
-
     const roomSnapshot = await get(roomReference);
 
     if (!roomSnapshot.exists()) {
@@ -186,13 +343,17 @@ async function joinRoom(event) {
       return;
     }
 
+    const playerId = auth.currentUser.uid;
+    const colour = getPlayerColour(playerId);
+
     const playerReference = ref(
       database,
-      roomPath(`players/${auth.currentUser.uid}`)
+      roomPath(`players/${playerId}`)
     );
 
     await set(playerReference, {
       name: currentPlayerName,
+      colour,
       joinedAt: serverTimestamp(),
       connected: true
     });
@@ -254,13 +415,16 @@ function listenForRounds() {
 
       if (roundData.status === "active") {
         openPlayerRound(roundData);
+
       } else if (roundData.status === "finished") {
         finishPlayerRound();
+
       } else {
         currentRoundData = null;
         currentRoundNumber = null;
 
         stopPlayerTimer();
+        stopRoundResultListeners();
 
         if (unsubscribeAnswers) {
           unsubscribeAnswers();
@@ -301,6 +465,7 @@ function openPlayerRound(roundData) {
     answerCount.textContent = "0";
     answerMessage.textContent = "";
     answerInput.value = "";
+    stopRoundResultListeners();
   }
 
   showPanel(roundPanel);
@@ -320,7 +485,7 @@ function openPlayerRound(roundData) {
 function startPlayerTimer() {
   stopPlayerTimer();
 
-  function update() {
+  function updateTimer() {
     if (!currentRoundData?.endsAt) return;
 
     const millisecondsLeft = currentRoundData.endsAt - Date.now();
@@ -343,9 +508,8 @@ function startPlayerTimer() {
     }
   }
 
-  update();
-
-  timerInterval = window.setInterval(update, 250);
+  updateTimer();
+  timerInterval = window.setInterval(updateTimer, 250);
 }
 
 
@@ -370,7 +534,6 @@ async function submitAnswer(event) {
   }
 
   const answer = answerInput.value.trim();
-
   if (!answer) return;
 
   if (Date.now() >= currentRoundData.endsAt) {
@@ -384,12 +547,10 @@ async function submitAnswer(event) {
   showAnswerMessage("Sending...");
 
   try {
-    const latestRoundReference = ref(
-      database,
-      roomPath("currentRound")
+    const latestRoundSnapshot = await get(
+      ref(database, roomPath("currentRound"))
     );
 
-    const latestRoundSnapshot = await get(latestRoundReference);
     const latestRound = latestRoundSnapshot.val();
 
     if (
@@ -404,16 +565,19 @@ async function submitAnswer(event) {
       return;
     }
 
+    const playerId = auth.currentUser.uid;
+
+    // Each player writes into their own answer folder.
     const answersReference = ref(
       database,
-      roomPath(`rounds/${currentRoundNumber}/answers`)
+      roomPath(`rounds/${currentRoundNumber}/answersByPlayer/${playerId}`)
     );
 
     const newAnswerReference = push(answersReference);
 
     await set(newAnswerReference, {
       text: answer,
-      playerId: auth.currentUser.uid,
+      playerId,
       playerName: currentPlayerName,
       submittedAt: serverTimestamp()
     });
@@ -425,6 +589,7 @@ async function submitAnswer(event) {
   } catch (error) {
     console.error("Answer submission failed:", error);
     showAnswerMessage("Couldn't send that answer. Try again.");
+
   } finally {
     if (
       currentRoundData?.status === "active" &&
@@ -437,7 +602,7 @@ async function submitAnswer(event) {
 
 
 // --------------------------------------------------
-// DISPLAY THE PLAYER'S ANSWERS
+// DISPLAY ONLY THIS PLAYER'S ANSWERS
 // --------------------------------------------------
 
 function listenForAnswers() {
@@ -446,9 +611,11 @@ function listenForAnswers() {
     unsubscribeAnswers = null;
   }
 
+  const playerId = auth.currentUser.uid;
+
   const answersReference = ref(
     database,
-    roomPath(`rounds/${currentRoundNumber}/answers`)
+    roomPath(`rounds/${currentRoundNumber}/answersByPlayer/${playerId}`)
   );
 
   unsubscribeAnswers = onValue(
@@ -457,15 +624,11 @@ function listenForAnswers() {
       const answers = snapshot.val() || {};
 
       playerAnswers = Object.entries(answers)
-        .filter(([, answer]) => {
-          return answer.playerId === auth.currentUser.uid;
-        })
         .sort((a, b) => {
           return (a[1].submittedAt || 0) - (b[1].submittedAt || 0);
         });
 
       answerCount.textContent = String(playerAnswers.length);
-
       answerList.innerHTML = "";
 
       playerAnswers.forEach(([, answer]) => {
@@ -475,6 +638,153 @@ function listenForAnswers() {
       });
     }
   );
+}
+
+
+// --------------------------------------------------
+// STOP RESULT LISTENERS
+// --------------------------------------------------
+
+function stopRoundResultListeners() {
+  if (unsubscribePlayerResults) {
+    unsubscribePlayerResults();
+    unsubscribePlayerResults = null;
+  }
+
+  if (unsubscribePlayerScore) {
+    unsubscribePlayerScore();
+    unsubscribePlayerScore = null;
+  }
+}
+
+
+// --------------------------------------------------
+// DISPLAY PRIVATE ROUND RESULTS
+// --------------------------------------------------
+
+function listenForMyRoundResults() {
+  stopRoundResultListeners();
+
+  const playerId = auth.currentUser.uid;
+
+  const myResultsReference = ref(
+    database,
+    roomPath(`rounds/${currentRoundNumber}/playerResults/${playerId}`)
+  );
+
+  const myScoreReference = ref(
+    database,
+    roomPath(`scores/${playerId}`)
+  );
+
+  unsubscribePlayerResults = onValue(
+    myResultsReference,
+    snapshot => {
+      const result = snapshot.val();
+
+      if (!result || result.finalized !== true) {
+        showResultsWaiting();
+        return;
+      }
+
+      renderMyRoundResults(result);
+    }
+  );
+
+  unsubscribePlayerScore = onValue(
+    myScoreReference,
+    snapshot => {
+      const total = Number(snapshot.val() || 0);
+
+      if (playerTotalScore) {
+        playerTotalScore.textContent = String(total);
+      }
+    }
+  );
+}
+
+
+function showResultsWaiting() {
+  if (!playerRoundResults) return;
+
+  playerRoundResults.innerHTML = `
+    <div class="player-results-waiting">
+      <strong>THE HOST IS CHECKING THE ANSWERS</strong>
+      <br>
+      Your results will appear here as soon as the host reveals the verdict.
+    </div>
+  `;
+}
+
+
+function renderMyRoundResults(result) {
+  if (!playerRoundResults) return;
+
+  const answers = result.answers || [];
+
+  playerRoundResults.innerHTML = "";
+
+  const summary = document.createElement("div");
+  summary.className = "player-result-summary";
+
+  const heading = document.createElement("h2");
+  heading.textContent = "YOUR ROUND SCORE";
+
+  const points = document.createElement("strong");
+  points.className = "player-result-score";
+  points.textContent = `+${Number(result.pointsEarned || 0)}`;
+
+  const label = document.createElement("span");
+  label.className = "player-result-score-label";
+  label.textContent = "POINTS THIS ROUND";
+
+  summary.appendChild(heading);
+  summary.appendChild(points);
+  summary.appendChild(label);
+
+  const list = document.createElement("ul");
+  list.className = "player-result-words";
+
+  if (answers.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "player-result-empty";
+    empty.textContent = "You didn't submit any answers this round.";
+    list.appendChild(empty);
+  }
+
+  answers.forEach(answer => {
+    const item = document.createElement("li");
+    item.className = `player-result-word ${answer.counted ? "counted" : "not-counted"}`;
+
+    const word = document.createElement("span");
+    word.className = "player-result-word-name";
+    word.textContent = answer.text;
+
+    const status = document.createElement("span");
+    status.className = "player-result-word-status";
+
+    if (answer.counted) {
+      status.textContent = "✓ +1 POINT";
+    } else {
+      status.textContent = "✕ NOT COUNTED";
+
+      const explanation = document.createElement("span");
+      explanation.className = "player-result-explanation";
+
+      explanation.textContent = answer.reason === "duplicate"
+        ? "Someone else submitted the same word."
+        : "The host did not accept this answer.";
+
+      status.appendChild(explanation);
+    }
+
+    item.appendChild(word);
+    item.appendChild(status);
+    list.appendChild(item);
+  });
+
+  playerRoundResults.appendChild(summary);
+  playerRoundResults.appendChild(list);
 }
 
 
@@ -491,6 +801,9 @@ function finishPlayerRound() {
   finalAnswerCount.textContent = String(playerAnswers.length);
 
   showPanel(finishedPanel);
+
+  showResultsWaiting();
+  listenForMyRoundResults();
 }
 
 
@@ -511,6 +824,8 @@ roomCodeInput.addEventListener("input", () => {
 // --------------------------------------------------
 
 async function initialise() {
+  addPhoneResultsStyles();
+
   const parameters = new URLSearchParams(window.location.search);
   const roomFromUrl = parameters.get("room");
 
@@ -521,6 +836,7 @@ async function initialise() {
   try {
     await authenticationReady;
     listenForConnection();
+
   } catch (error) {
     console.error("Firebase initialisation failed:", error);
     setConnectionStatus(false);
