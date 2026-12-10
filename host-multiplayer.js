@@ -1,6 +1,4 @@
-
 // SIGN IT! — Host multiplayer controller
-// Shares the existing Firebase project with the phone players.
 
 import { auth, database, authenticationReady } from "./firebase.js";
 
@@ -35,7 +33,6 @@ let currentRoomCode = null;
 let currentRoomReference = null;
 let unsubscribePlayers = null;
 let roomJoinLink = null;
-
 let publishedRoundNumber = null;
 
 
@@ -45,7 +42,6 @@ let publishedRoundNumber = null;
 
 function generateRoomCode() {
   const characters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
   let code = "";
 
   for (let i = 0; i < 6; i++) {
@@ -76,7 +72,6 @@ async function createGameRoom() {
     let code = "";
     let roomExists = true;
 
-    // Generate a code that is not already in use.
     while (roomExists) {
       code = generateRoomCode();
 
@@ -100,6 +95,7 @@ async function createGameRoom() {
       hostConnected: true,
       createdAt: serverTimestamp(),
       players: {},
+      scores: {},
       currentRound: {
         status: "waiting"
       },
@@ -117,9 +113,18 @@ async function createGameRoom() {
     roomCreatedArea.hidden = false;
 
     lobbyStatus.textContent = "ROOM OPEN";
-
     hostMessage.textContent = "";
     hostRoomMessage.textContent = "Your room is ready!";
+
+    // Tell the results and leaderboard system that a room exists.
+    window.dispatchEvent(
+      new CustomEvent("signit:roomready", {
+        detail: {
+          roomCode: currentRoomCode,
+          hostId: auth.currentUser.uid
+        }
+      })
+    );
 
   } catch (error) {
     console.error("Room creation failed:", error);
@@ -147,7 +152,6 @@ function displayRoomDetails() {
   playerPage.searchParams.set("room", currentRoomCode);
 
   roomJoinLink = playerPage.href;
-
   roomJoinUrl.textContent = roomJoinLink;
 
   roomQr.innerHTML = "";
@@ -185,6 +189,7 @@ async function copyRoomLink() {
 
   } catch (error) {
     console.error("Could not copy room link:", error);
+
     hostRoomMessage.textContent =
       "Couldn't copy automatically. You can copy the link above.";
   }
@@ -209,7 +214,6 @@ function listenForPlayers() {
     playersReference,
     snapshot => {
       const players = snapshot.val() || {};
-
       const playerEntries = Object.entries(players);
 
       const connectedPlayers = playerEntries.filter(
@@ -217,7 +221,6 @@ function listenForPlayers() {
       );
 
       playerCount.textContent = String(connectedPlayers.length);
-
       hostPlayerList.innerHTML = "";
 
       if (playerEntries.length === 0) {
@@ -230,7 +233,6 @@ function listenForPlayers() {
 
       playerEntries.forEach(([id, player]) => {
         const item = document.createElement("li");
-
         item.className = "host-player-item";
 
         const name = document.createElement("span");
@@ -307,6 +309,7 @@ async function publishRound(handshape, roundNumber, duration) {
 
   } catch (error) {
     console.error("Could not publish round:", error);
+
     hostRoomMessage.textContent =
       "Couldn't send the round to players.";
   }
@@ -353,6 +356,7 @@ async function resetRoomRound() {
         status: "waiting"
       }
     });
+
   } catch (error) {
     console.error("Could not reset room:", error);
   }
@@ -362,10 +366,6 @@ async function resetRoomRound() {
 // --------------------------------------------------
 // CONNECT THE EXISTING GAME TO MULTIPLAYER
 // --------------------------------------------------
-
-// The existing game script controls the screens.
-// Watch those screens to detect when the host starts,
-// finishes or cancels a round.
 
 function connectGameScreens() {
   const roundScreen = document.getElementById("roundScreen");
@@ -385,16 +385,15 @@ function connectGameScreens() {
     const finishedIsActive = finishedScreen.classList.contains("active");
     const wheelIsActive = wheelScreen.classList.contains("active");
 
-    // Host has started a round.
     if (roundIsActive && !roundWasActive) {
       const imageSource = document.getElementById("roundImage").src;
       const match = imageSource.match(/(\d+)\.png(?:[?#].*)?$/);
-
       const handshape = match ? Number(match[1]) : null;
 
-      const roundText = document.getElementById("activeRoundNumber").textContent;
-      const roundMatch = roundText.match(/\d+/);
+      const roundText =
+        document.getElementById("activeRoundNumber").textContent;
 
+      const roundMatch = roundText.match(/\d+/);
       const roundNumber = roundMatch ? Number(roundMatch[0]) : 1;
 
       const duration = Number(
@@ -406,12 +405,10 @@ function connectGameScreens() {
       }
     }
 
-    // Host has finished a round.
     if (finishedIsActive && !finishedWasActive) {
       publishRoundFinished();
     }
 
-    // Host has returned to the wheel, including cancelling.
     if (wheelIsActive && !wheelWasActive) {
       if (roundWasActive) {
         resetRoomRound();
@@ -441,6 +438,10 @@ window.SignItMultiplayer = {
     return currentRoomCode;
   },
 
+  getHostId() {
+    return auth.currentUser?.uid || null;
+  },
+
   async closeRoom() {
     if (!currentRoomReference) return;
 
@@ -461,7 +462,6 @@ window.SignItMultiplayer = {
 // --------------------------------------------------
 
 createRoomButton.addEventListener("click", createGameRoom);
-
 copyRoomLinkButton.addEventListener("click", copyRoomLink);
 
 
@@ -472,7 +472,6 @@ copyRoomLinkButton.addEventListener("click", copyRoomLink);
 async function initialiseHostMultiplayer() {
   try {
     await authenticationReady;
-
     connectGameScreens();
 
     console.log("SIGN IT: Host multiplayer ready.");
